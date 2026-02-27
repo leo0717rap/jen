@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>我的專屬戀愛物語</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            touch-action: manipulation;
+            user-select: none;
+        }
+
+        /* 遊戲主容器 */
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background-image: url('https://i.meee.com.tw/qePyLqJ.png'); 
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            overflow: hidden;
+            transition: background-image 1s ease-in-out;
+            cursor: pointer;
+        }
+
+        /* 角色立繪動畫 - 優化電腦版裁切 */
+        .character {
+            transition: all 0.5s cubic-bezier(0.165, 0.84, 0.44, 1);
+            opacity: 0;
+            transform: translateY(40px);
+            pointer-events: none;
+            display: flex;
+            align-items: flex-end; /* 確保從底部對齊向上長 */
+            justify-content: center;
+        }
+        .character.active { opacity: 1; transform: translateY(0); }
+        .character.speaking { 
+            filter: brightness(1); 
+            transform: scale(1.05); 
+            z-index: 20; 
+        }
+        .character.idle { 
+            filter: brightness(0.5); 
+            transform: scale(0.95); 
+            z-index: 10; 
+        }
+        
+        .character img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            object-position: bottom; /* 確保腳部對齊底部，頭部向下壓縮 */
+            filter: drop-shadow(0 20px 40px rgba(0,0,0,0.6));
+        }
+
+        /* 圖片失效樣式 */
+        .img-fallback {
+            width: 60%;
+            height: 60%;
+            background: rgba(255,255,255,0.1);
+            border: 2px dashed rgba(255,255,255,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            border-radius: 20px;
+            text-align: center;
+            font-size: 0.8rem;
+        }
+
+        #dialogue-box {
+            background: rgba(0, 0, 0, 0.8);
+            border-top: 2px solid rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+        }
+
+        #name-tag {
+            background: #8B6508;
+            border: 2px solid #DDA0DD;
+            box-shadow: 2px 2px 0px rgba(0,0,0,0.5);
+        }
+
+        .vn-choice {
+            clip-path: polygon(5% 0, 95% 0, 100% 50%, 95% 100%, 5% 100%, 0 50%);
+            background: white;
+            color: #333;
+            transition: all 0.2s;
+            position: relative;
+            border: 2px solid transparent;
+            cursor: pointer;
+        }
+        .vn-choice:hover { background: #fdf2f8; color: #db2777; transform: scale(1.05); }
+
+        .cursor::after {
+            content: '▼';
+            animation: blink 1s infinite;
+            margin-left: 5px;
+            color: #ff9fb3;
+            font-size: 0.8em;
+        }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+        .heart {
+            position: fixed;
+            top: -10vh;
+            font-size: 28px;
+            color: #ff4d6d;
+            animation: fall linear forwards;
+            z-index: 100;
+            pointer-events: none;
+        }
+        @keyframes fall { to { transform: translateY(110vh) rotate(360deg); } }
+
+        /* 結局畫面 */
+        #ending-screen {
+            background-color: #ffedef;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-image: url('https://i.meee.com.tw/E6nZQu7.png');
+            image-rendering: -webkit-optimize-contrast;
+        }
+
+        .ending-text-shadow {
+            text-shadow: 0 2px 6px rgba(0,0,0,0.4), 0 0 25px rgba(255,255,255,0.9);
+        }
+
+        #music-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+            background: rgba(0,0,0,0.5);
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .music-bar {
+            width: 3px;
+            background: #ff9fb3;
+            margin: 0 1px;
+            height: 10px;
+            transition: height 0.2s;
+        }
+        .playing .music-bar { animation: barGrow 1s infinite alternate; }
+        .playing .music-bar:nth-child(2) { animation-delay: 0.2s; }
+        .playing .music-bar:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes barGrow { from { height: 5px; } to { height: 20px; } }
+    </style>
+</head>
+<body>
+
+<div id="game-container" onclick="advanceStory()">
+    <!-- 音樂控制 UI -->
+    <div id="music-btn" onclick="toggleAudio(event)">
+        <div class="music-bar"></div>
+        <div class="music-bar"></div>
+        <div class="music-bar"></div>
+    </div>
+
+    <!-- 背景音樂 -->
+    <audio id="main-bgm" loop preload="auto">
+        <source src="https://files.catbox.moe/vjsskd.mp3" type="audio/mpeg">
+    </audio>
+    <audio id="success-bgm" loop preload="auto">
+        <source src="https://files.catbox.moe/adqtk5.mp3" type="audio/mpeg">
+    </audio>
+
+    <!-- 角色立繪圖層 - 特寫比例修正 (避免電腦版切頭) -->
+    <!-- --- 女主角立繪 (吳亭臻) --- -->
+    <div id="char-left" class="character absolute bottom-[-10%] left-[-10%] md:left-[0%] w-[90vw] md:w-[65vw] h-[90vh] md:h-[115vh] max-h-[120%]">
+        <img id="img-girl" src="https://i.meee.com.tw/FM8m1XT.png" alt="女主角" onerror="handleImageError(this, '女主角')">
+    </div>
+
+    <!-- --- 男主角立繪 (江立榮) --- -->
+    <div id="char-right" class="character absolute bottom-[-10%] right-[-10%] md:right-[0%] w-[90vw] md:w-[65vw] h-[90vh] md:h-[115vh] max-h-[120%]">
+        <img id="img-boy" src="https://i.meee.com.tw/YDJ35MA.png" alt="男主角" onerror="handleImageError(this, '男主角')">
+    </div>
+
+    <!-- 選項圖層 -->
+    <div id="choices-layer" class="absolute inset-0 z-[60] hidden flex-col items-center justify-center space-y-4 bg-black/40 backdrop-blur-sm">
+        <div id="choices-container" class="relative w-full max-w-md px-4 flex flex-col items-center space-y-6">
+            <!-- 動態插入選項 -->
+        </div>
+    </div>
+
+    <!-- UI / 對話框圖層 -->
+    <div id="ui-layer" class="absolute bottom-0 w-full h-[32vh] min-h-[240px] z-50 flex flex-col justify-end">
+        <div id="dialogue-box" class="relative w-full h-full px-8 py-10 md:px-24 md:py-12">
+            <div id="name-tag" class="absolute -top-6 left-6 md:left-20 px-6 py-1 text-white font-bold text-xl md:text-2xl tracking-wider rounded-sm hidden">
+                名字
+            </div>
+            <div id="dialogue-text" class="text-white text-xl md:text-3xl leading-relaxed tracking-wide font-medium cursor text-shadow">
+                點擊畫面開始遊戲...
+            </div>
+            <div class="absolute bottom-4 right-8 text-white/50 text-sm md:text-base animate-pulse">
+                Click / Tap to continue
+            </div>
+        </div>
+    </div>
+
+    <!-- 結局畫面 -->
+    <div id="ending-screen" class="absolute inset-0 z-[100] hidden flex-col items-center justify-center text-pink-800 transition-opacity duration-1000 opacity-0">
+        <div class="relative z-10 flex flex-col items-center justify-center ending-text-shadow">
+            <h1 class="text-4xl md:text-6xl font-black mb-6 drop-shadow-lg text-pink-600">告白成功！🎉</h1>
+            <p class="text-xl md:text-2xl font-bold mb-8 text-center px-4 leading-relaxed text-pink-900">
+                寶貝，以後請多多指教！<br>
+                (我愛妳哦！)
+            </p>
+        </div>
+    </div>
+</div>
+
+<script>
+    function handleImageError(img, name) {
+        img.style.display = 'none';
+        const fallback = document.createElement('div');
+        fallback.className = 'img-fallback';
+        fallback.innerHTML = `<div>${name}立繪<br><span class="text-[10px] opacity-60">網址失效</span></div>`;
+        img.parentElement.appendChild(fallback);
+    }
+
+    const storyScript = [
+        { speaker: "", text: "（你們站在一片美麗的黃昏與彩霞下，此時他拉起了妳的手...）", charLeft: "idle", charRight: "idle" },
+        { speaker: "江立榮", text: "寶貝...這段時間跟妳相處下來，我有些感想想要和妳分享...。", charLeft: "idle", charRight: "speaking" },
+        { 
+            speaker: "吳亭臻", 
+            text: "（妳要怎麼回應他呢？）", 
+            charLeft: "speaking", 
+            charRight: "idle",
+            choices: [
+                { 
+                    text: "恩，寶貝你說。", 
+                    nextText: "恩，寶貝你說我在聽。", 
+                    nextScriptText: "既然妳都這樣溫柔地應我了，那我就直接說囉..." 
+                },
+                { 
+                    text: "有話快說，有屁快放！", 
+                    nextText: "有話快說，有屁快放，你想說什麼？",
+                    nextScriptText: "我就知道妳會選這個。" 
+                }
+            ]
+        },
+        { speaker: "江立榮", text: "（等待玩家選擇...）", charLeft: "idle", charRight: "speaking" },
+        { speaker: "江立榮", text: "妳真的是個機掰人。", charLeft: "idle", charRight: "speaking" },
+        { speaker: "江立榮", text: "愛唸、愛哭、還愛生氣，整天忘東忘西還想一堆有的沒的，明明高智商有時卻笨得要死。", charLeft: "idle", charRight: "speaking" },
+        { speaker: "江立榮", text: "但妳知道嗎？", charLeft: "idle", charRight: "speaking" },
+        { speaker: "江立榮", text: "我好喜歡這樣的妳。喜歡到在只要妳身邊就會忘記外頭的天氣有多糟、時間有多快，有時甚至忘記怎麼說話，以及自己認識妳前的模樣。", charLeft: "idle", charRight: "speaking" },
+        { speaker: "江立榮", text: "人生在世不過短短三萬多天，我想要的不多。只想跟這樣的妳，一起共享一個又一個像今天這樣的日落。", charLeft: "idle", charRight: "speaking" },
+        { speaker: "江立榮", text: "所以我想要問...", charLeft: "idle", charRight: "speaking" },
+        { 
+            speaker: "江立榮", 
+            text: "妳願意...做我的女朋友嗎？", 
+            charLeft: "idle", 
+            charRight: "speaking", 
+            isEndingChoice: true 
+        }
+    ];
+
+    let currentLineIndex = -1;
+    let isTyping = false;
+    let currentTypingTimeout = null;
+    let fullTextToType = "";
+    let interactionStarted = false;
+
+    const mainBgm = document.getElementById('main-bgm');
+    const successBgm = document.getElementById('success-bgm');
+    const musicBtn = document.getElementById('music-btn');
+    const dialogueTextEl = document.getElementById('dialogue-text');
+    const nameTagEl = document.getElementById('name-tag');
+    const charLeftEl = document.getElementById('char-left');
+    const charRightEl = document.getElementById('char-right');
+    const choicesLayer = document.getElementById('choices-layer');
+    const choicesContainer = document.getElementById('choices-container');
+    const gameContainer = document.getElementById('game-container');
+
+    function toggleAudio(e) {
+        if (e) e.stopPropagation();
+        const activeBgm = successBgm.dataset.active === "true" ? successBgm : mainBgm;
+        if (activeBgm.paused) {
+            activeBgm.play().catch(err => console.log("Play blocked"));
+            musicBtn.classList.add('playing');
+        } else {
+            activeBgm.pause();
+            musicBtn.classList.remove('playing');
+        }
+    }
+
+    function advanceStory() {
+        if (!interactionStarted) {
+            interactionStarted = true;
+            mainBgm.play().catch(e => console.log("Audio waiting for interaction"));
+            musicBtn.classList.add('playing');
+        }
+
+        if (isTyping) {
+            clearTimeout(currentTypingTimeout);
+            dialogueTextEl.innerHTML = fullTextToType;
+            isTyping = false;
+            checkSpecialTriggers();
+            return;
+        }
+
+        currentLineIndex++;
+        if (currentLineIndex >= storyScript.length) return;
+        
+        const lineData = storyScript[currentLineIndex];
+        
+        if (lineData.speaker) {
+            nameTagEl.innerText = lineData.speaker;
+            nameTagEl.style.display = 'block';
+        } else {
+            nameTagEl.style.display = 'none';
+        }
+
+        updateCharacters(lineData.charLeft, lineData.charRight);
+        
+        fullTextToType = lineData.text;
+        typeWriter(fullTextToType);
+    }
+
+    function typeWriter(text) {
+        isTyping = true;
+        dialogueTextEl.innerHTML = "";
+        let i = 0;
+        function typeNextChar() {
+            if (i < text.length) {
+                dialogueTextEl.innerHTML += text.charAt(i);
+                i++;
+                currentTypingTimeout = setTimeout(typeNextChar, 50); 
+            } else {
+                isTyping = false;
+                checkSpecialTriggers();
+            }
+        }
+        typeNextChar();
+    }
+
+    function checkSpecialTriggers() {
+        const lineData = storyScript[currentLineIndex];
+        if (lineData.choices) {
+            showChoices(lineData.choices, false);
+        } else if (lineData.isEndingChoice) {
+            showChoices([
+                { text: "我願意！", isFinal: true },
+                { text: "還是不要好了", isDodge: true }
+            ], true);
+        }
+    }
+
+    function showChoices(choices, isEnding) {
+        gameContainer.onclick = null;
+        choicesContainer.innerHTML = "";
+        
+        choices.forEach(choice => {
+            const btn = document.createElement('button');
+            btn.className = "vn-choice w-full max-w-sm py-4 text-xl font-bold tracking-widest shadow-lg";
+            btn.innerText = choice.text;
+            
+            if (choice.isDodge) {
+                btn.id = "btn-no";
+                btn.classList.add("text-gray-400");
+                btn.onmouseenter = dodgeBtn;
+                btn.ontouchstart = (e) => { e.preventDefault(); dodgeBtn(); };
+            } else {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (choice.isFinal) {
+                        finishGame();
+                    } else {
+                        if (choice.nextScriptText) {
+                            storyScript[currentLineIndex + 1].text = choice.nextScriptText;
+                        }
+                        choicesLayer.classList.add('hidden');
+                        choicesLayer.classList.remove('flex');
+                        fullTextToType = choice.nextText;
+                        dialogueTextEl.innerHTML = fullTextToType;
+                        setTimeout(() => { gameContainer.onclick = advanceStory; }, 100);
+                    }
+                };
+            }
+            choicesContainer.appendChild(btn);
+        });
+        
+        choicesLayer.classList.remove('hidden');
+        choicesLayer.classList.add('flex');
+    }
+
+    function updateCharacters(leftState, rightState) {
+        charLeftEl.classList.add('active');
+        charRightEl.classList.add('active');
+        
+        // 使用 CSS 變量或動態類別來維持同步，確保在 JS 更新時不會跑掉比例
+        const baseClassLeft = `character absolute bottom-[-10%] left-[-10%] md:left-[0%] w-[90vw] md:w-[65vw] h-[90vh] md:h-[115vh] max-h-[120%] active ${leftState}`;
+        const baseClassRight = `character absolute bottom-[-10%] right-[-10%] md:right-[0%] w-[90vw] md:w-[65vw] h-[90vh] md:h-[115vh] max-h-[120%] active ${rightState}`;
+        
+        charLeftEl.className = baseClassLeft;
+        charRightEl.className = baseClassRight;
+    }
+
+    function finishGame() {
+        choicesLayer.classList.add('hidden');
+        const endingScreen = document.getElementById('ending-screen');
+        endingScreen.classList.remove('hidden');
+        endingScreen.classList.add('flex');
+        
+        mainBgm.pause();
+        successBgm.dataset.active = "true";
+        successBgm.play().catch(e => console.log("Final audio play failed"));
+        
+        setTimeout(() => { endingScreen.style.opacity = '1'; }, 100);
+        startHeartRain();
+    }
+
+    function dodgeBtn() {
+        const btnNo = document.getElementById('btn-no');
+        const uiHeight = document.getElementById('ui-layer').offsetHeight;
+        const maxX = window.innerWidth - btnNo.offsetWidth - 20;
+        const maxY = window.innerHeight - uiHeight - btnNo.offsetHeight - 50; 
+        const randomX = Math.max(20, Math.floor(Math.random() * maxX));
+        const randomY = Math.max(20, Math.floor(Math.random() * maxY));
+        btnNo.style.position = 'absolute';
+        btnNo.style.left = randomX + 'px';
+        btnNo.style.top = randomY + 'px';
+        btnNo.style.zIndex = "100";
+        const funnyTexts = ["點不到我啦！", "手速太慢囉~", "只能選上面那個！", "放棄吧~", "再試一次？", "不可能拒絕的！"];
+        btnNo.innerText = funnyTexts[Math.floor(Math.random() * funnyTexts.length)];
+    }
+
+    function startHeartRain() {
+        for(let i=0; i<40; i++) setTimeout(createHeart, i * 150);
+        setInterval(createHeart, 300);
+    }
+
+    function createHeart() {
+        const heart = document.createElement('div');
+        heart.classList.add('heart');
+        heart.innerText = ['❤️', '💖', '💕', '🥰', '✨'][Math.floor(Math.random() * 5)];
+        heart.style.left = Math.random() * 100 + 'vw';
+        heart.style.animationDuration = Math.random() * 2 + 3 + 's';
+        heart.style.opacity = Math.random() * 0.6 + 0.4;
+        heart.style.fontSize = Math.random() * 20 + 20 + 'px';
+        document.body.appendChild(heart);
+        setTimeout(() => { heart.remove(); }, 5000);
+    }
+</script>
+</body>
+</html>
